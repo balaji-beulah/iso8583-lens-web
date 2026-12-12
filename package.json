@@ -1,0 +1,21 @@
+{
+  "name": "iso8583-lens-web",
+  "version": "0.0.1",
+  "private": true,
+  "description": "ISO 8583 Lens website: decode and build card messages, explore bitmaps and data elements, and watch a mock issuer decide. Static site, runs in the browser.",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/balaji-beulah/iso8583-lens-web.git" },
+  "homepage": "https://balaji-beulah.github.io/iso8583-lens-web/",
+  "scripts": {
+    "build:web": "node scripts/build-web.js",
+    "serve:web": "node scripts/serve-web.js",
+    "typecheck:web": "tsc -p web/tsconfig.json",
+    "test:web": "npm run typecheck:web && npm run build:web && node web-test/web.js",
+    "package:web": "node scripts/package-web.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "engines": { "node": ">=22" }
+}

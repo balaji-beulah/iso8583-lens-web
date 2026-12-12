@@ -1,0 +1,5 @@
+# ISO 8583 network management echo test (0800). Test data only.
+MTI 0800
+007 1207123045
+011 000001
+070 301

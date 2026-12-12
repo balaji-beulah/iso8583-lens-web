@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISO 8583 Lens: learn card messages</title>
+<meta name="description" content="Learn ISO 8583 card messages. Decode and build messages, explore bitmaps and data elements, and watch a mock issuer approve or decline a transaction, all in your browser.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <div class="wrap bar">
+    <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true">8583</span> ISO 8583 Lens</a>
+    <nav id="nav" class="nav" aria-label="Main"></nav>
+    <button id="theme" type="button" class="btn btn-secondary">Dark theme</button>
+  </div>
+</header>
+<main id="main" class="wrap" tabindex="-1">
+  <noscript><h1>ISO 8583 Lens</h1><p>This site needs JavaScript to run the decoder and simulator. Everything runs in your browser; nothing is sent to a server.</p></noscript>
+</main>
+<footer class="site">
+  <div class="wrap">
+    <p>A learning tool, not certified. Use test data only and never real card numbers. Not affiliated with ISO or any card network.</p>
+    <p>Nothing you type or paste leaves your browser. <span id="version"></span></p>
+  </div>
+</footer>
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
