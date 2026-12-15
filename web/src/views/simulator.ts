@@ -10,6 +10,17 @@ import { copyText } from '../download';
 import type { ViewFn } from './types';
 
 const ACTORS: Actor[] = ['Terminal', 'Acquirer', 'Network', 'Issuer'];
+
+/** A step the simulator shows but that is not an ISO 8583 message: the card is read at the merchant's terminal. */
+const CARD_TAP_STEP = {
+  kind: 'tap' as const,
+  label: 'Card read at the terminal',
+  from: 'Terminal' as Actor,
+  to: 'Acquirer' as Actor,
+  explanation:
+    'The card is read at the till or card reader and the amount is entered there. This hop is the merchant side and is not ISO 8583: the terminal passes the sale to its acquirer in a format of the acquirer’s choosing. The ISO 8583 messages start from the acquirer, on the next step.'
+};
+type DisplayStep = typeof CARD_TAP_STEP | (ScenarioStep & { kind?: 'iso' });
 const ACTOR_NOTE: Record<Actor, string> = {
   Terminal: 'The card reader or till',
   Acquirer: "The merchant's bank",
@@ -24,8 +35,9 @@ const GAP = 52;
 const actorX = (a: Actor): number => X0 + ACTORS.indexOf(a) * LANE;
 
 /** What the transaction looks like after each message, in words a beginner can follow. */
-function statusAfter(run: ScenarioRun, i: number): { label: string; tone: 'progress' | 'good' | 'bad' | 'warn' } {
-  const st = run.steps[i];
+function statusAfter(steps: DisplayStep[], i: number): { label: string; tone: 'progress' | 'good' | 'bad' | 'warn' } {
+  const st = steps[i];
+  if (st.kind === 'tap') return { label: 'Card read', tone: 'progress' };
   const code = st.message.fields[39];
   const mti = st.message.mti;
   const isResponse = mti[2] === '1' || mti[2] === '3';
@@ -72,6 +84,9 @@ function ruleTrace(step: ScenarioStep): HTMLElement | null {
 export const simulatorView: ViewFn = (host, params) => {
   const reduce = reducedMotion();
   let run: ScenarioRun | undefined;
+  /** The card-tap step followed by the run's ISO 8583 steps. Index 0 is always the card read. */
+  let steps: DisplayStep[] = [];
+  const isoIndex = (i: number): number => i - 1;
   let cur = -1; // -1 = nothing shown yet
   let playing = false;
   let timer: number | undefined;
@@ -147,8 +162,8 @@ export const simulatorView: ViewFn = (host, params) => {
     clear(statusBar);
     if (!run) return;
     const seen: Array<{ label: string; tone: string; at: number }> = [];
-    run.steps.forEach((_x, i) => {
-      const st = statusAfter(run as ScenarioRun, i);
+    steps.forEach((_x, i) => {
+      const st = statusAfter(steps, i);
       if (!seen.length || seen[seen.length - 1].label !== st.label) seen.push({ ...st, at: i });
     });
     const activeIdx = showAll ? seen.length - 1 : seen.reduce((a, p, i) => (p.at <= cur ? i : a), -1);
@@ -162,22 +177,22 @@ export const simulatorView: ViewFn = (host, params) => {
     clear(svgHost);
     if (!run) return;
     const r = run;
-    const height = TOP + r.steps.length * GAP + 16;
+    const height = TOP + steps.length * GAP + 16;
     const svg = s('svg', { viewBox: `0 0 ${W} ${height}`, width: String(W), height: String(height), role: 'group', 'aria-label': 'Messages between the parties' });
     for (const a of ACTORS) {
       const x = actorX(a);
       svg.append(s('rect', { class: 'actor', x: x - 66, y: 8, width: 132, height: 44, rx: 6 }), s('text', { class: 'actor-name', x, y: 27, 'text-anchor': 'middle' }, a), s('text', { class: 'actor-note', x, y: 43, 'text-anchor': 'middle' }, ACTOR_NOTE[a]), s('line', { class: 'life', x1: x, y1: 52, x2: x, y2: height - 6 }));
     }
-    r.steps.forEach((st, i) => {
+    steps.forEach((st, i) => {
       const y = TOP + i * GAP;
       const x1 = actorX(st.from);
       const x2 = actorX(st.to);
       const dir = x2 >= x1 ? 1 : -1;
       const visible = showAll || i <= cur;
-      const label = `${i + 1}. ${st.label}`;
+      const label = st.kind === 'tap' ? 'Card read' : `${i + 1}. ${st.label}`;
       const g = s(
         'g',
-        { class: `stp${visible ? '' : ' off'}${i === cur && !showAll ? ' cur' : ''}${st.message.fields[39] && st.message.fields[39] !== '00' ? ' bad' : ''}`, 'data-i': String(i), tabindex: visible ? '0' : '-1', role: 'button', 'aria-label': `Step ${i + 1}: ${st.label}, ${st.from} to ${st.to}` },
+        { class: `stp${visible ? '' : ' off'}${i === cur && !showAll ? ' cur' : ''}${st.kind !== 'tap' && st.message.fields[39] && st.message.fields[39] !== '00' ? ' bad' : ''}${st.kind === 'tap' ? ' tap' : ''}`, 'data-i': String(i), tabindex: visible ? '0' : '-1', role: 'button', 'aria-label': `Step ${i + 1}: ${st.label}, ${st.from} to ${st.to}` },
         s('rect', { class: 'hit', x: Math.min(x1, x2), y: y - 24, width: Math.abs(x2 - x1), height: 38 }),
         s('line', { class: 'arr', x1, y1: y, x2: x2 - dir * 9, y2: y }),
         s('polygon', { class: 'head', points: `${x2},${y} ${x2 - dir * 10},${y - 5} ${x2 - dir * 10},${y + 5}` }),
@@ -206,12 +221,13 @@ export const simulatorView: ViewFn = (host, params) => {
       caption.append(h('p', { class: 'muted' }, reduce ? 'Use Next to step through the transaction, or choose Show all.' : 'Press Play to follow the transaction one message at a time, or choose Show all.'));
       return;
     }
-    const i = showAll ? run.steps.length - 1 : cur;
-    const st = run.steps[i];
-    const status = statusAfter(run, i);
-    const code = st.message.fields[39];
+    const i = showAll ? steps.length - 1 : cur;
+    const st = steps[i];
+    const status = statusAfter(steps, i);
+    const code = st.kind === 'tap' ? undefined : st.message.fields[39];
+    const badge = st.kind === 'tap' ? h('span', { class: 'badge-tap' }, 'not ISO 8583') : h('span', { class: 'badge-mti' }, st.message.mti);
     caption.append(
-      h('div', { class: 'cap-head' }, h('span', { class: 'badge-mti' }, st.message.mti), h('strong', {}, st.label), h('span', { class: 'muted' }, ` Step ${i + 1} of ${run.steps.length}`)),
+      h('div', { class: 'cap-head' }, badge, h('strong', {}, st.label), h('span', { class: 'muted' }, ` Step ${i + 1} of ${steps.length}`)),
       h('p', { class: 'muted small' }, `${st.from} → ${st.to}`),
       h('p', {}, st.explanation),
       h('p', { class: 'cap-status' }, `Status: ${status.label}.`, code ? ` Response code ${code}: ${RESPONSE_CODES[code] ?? 'see the reference'}.` : '')
@@ -221,9 +237,22 @@ export const simulatorView: ViewFn = (host, params) => {
   function drawDetail(): void {
     clear(detail);
     if (!run) return;
-    const idxs = showAll ? run.steps.map((_x, i) => i) : cur >= 0 ? [cur] : [];
+    const idxs = showAll ? steps.map((_x, i) => i) : cur >= 0 ? [cur] : [];
     for (const i of idxs) {
-      const st = run.steps[i];
+      const st = steps[i];
+      if (st.kind === 'tap') {
+        detail.appendChild(
+          h(
+            'section',
+            { class: 'card', id: `step-${i}` },
+            h('h2', {}, `Step ${i + 1}: ${st.label}`),
+            h('p', { class: 'muted' }, `${st.from} → ${st.to}`),
+            h('p', {}, st.explanation),
+            h('p', { class: 'small muted' }, 'There is no ISO 8583 wire text for this step. The next step is the first ISO 8583 message.')
+          )
+        );
+        continue;
+      }
       const decoded = decodeMessage(st.raw);
       const raw = maskRawWire(st.raw, decoded.fields, false);
       const copy = h('button', { type: 'button', class: 'btn btn-secondary' }, 'Copy raw');
@@ -252,7 +281,7 @@ export const simulatorView: ViewFn = (host, params) => {
   }
 
   function drawControls(): void {
-    const n = run?.steps.length ?? 0;
+    const n = steps.length;
     prevBtn.disabled = cur <= -1 && !showAll;
     nextBtn.disabled = showAll || cur >= n - 1;
     playBtn.textContent = playing ? '⏸ Pause' : '▶ Play';
@@ -265,7 +294,7 @@ export const simulatorView: ViewFn = (host, params) => {
     const box = svgHost;
     if (box.scrollWidth <= box.clientWidth + 1) return;
     const scale = svgEl.getBoundingClientRect().width / W || 1;
-    const st = run.steps[cur];
+    const st = steps[cur];
     const from = Math.min(actorX(st.from), actorX(st.to)) * scale;
     const to = Math.max(actorX(st.from), actorX(st.to)) * scale;
     const pad = 28;
@@ -277,7 +306,7 @@ export const simulatorView: ViewFn = (host, params) => {
 
   function travel(i: number): void {
     if (!run || !envelope || reduce || !envelope.animate) return;
-    const st = run.steps[i];
+    const st = steps[i];
     const y = TOP + i * GAP;
     const dur = 1000 / speed;
     envelope.animate([{ transform: `translate(${actorX(st.from)}px, ${y}px)`, opacity: 1 }, { transform: `translate(${actorX(st.to)}px, ${y}px)`, opacity: 1 }], { duration: dur, easing: 'ease-in-out' });
@@ -291,7 +320,7 @@ export const simulatorView: ViewFn = (host, params) => {
 
   function go(i: number, animate: boolean): void {
     if (!run) return;
-    cur = Math.max(-1, Math.min(run.steps.length - 1, i));
+    cur = Math.max(-1, Math.min(steps.length - 1, i));
     showAll = false;
     drawAll();
     if (animate && cur >= 0) travel(cur);
@@ -308,13 +337,13 @@ export const simulatorView: ViewFn = (host, params) => {
 
   function tick(): void {
     if (!playing || !run) return;
-    if (cur >= run.steps.length - 1) {
+    if (cur >= steps.length - 1) {
       stopTimer();
       drawControls();
       return;
     }
     go(cur + 1, true);
-    announce(`Step ${cur + 1}: ${run.steps[cur].label}`);
+    announce(`Step ${cur + 1}: ${steps[cur].label}`);
     timer = window.setTimeout(tick, (reduce ? 2200 : 3600) / speed);
   }
   function play(): void {
@@ -325,7 +354,7 @@ export const simulatorView: ViewFn = (host, params) => {
       window.clearTimeout(timer);
       timer = undefined;
     }
-    if (showAll || cur >= run.steps.length - 1) {
+    if (showAll || cur >= steps.length - 1) {
       showAll = false;
       cur = -1;
     }
@@ -406,7 +435,8 @@ export const simulatorView: ViewFn = (host, params) => {
       cfg.validPinBlock = pin.toUpperCase();
     }
     try {
-      run = runScenario(scenario.id, values, cfg);
+        run = runScenario(scenario.id, values, cfg);
+      steps = [CARD_TAP_STEP, ...run.steps];
     } catch (e) {
       errBox.textContent = e instanceof Error ? e.message : String(e);
       return;
@@ -429,7 +459,7 @@ export const simulatorView: ViewFn = (host, params) => {
 
   host.append(
     h('h1', { tabindex: '-1' }, 'Simulator'),
-    h('p', { class: 'lead' }, 'Walk a card transaction through the Terminal, the Acquirer, the Network and a mock Issuer, one message at a time. Each step shows the wire text, what changed, and for the issuer, the rules that decided the response code.'),
+    h('p', { class: 'lead' }, 'Follow a card payment from the till to the cardholder’s bank. The card read at the terminal is not an ISO 8583 message, so it is shown first and marked as such. Then the Acquirer, the Network and a mock Issuer exchange the ISO 8583 messages, one at a time. Each step shows the wire text, what changed, and for the issuer, the rules that decided the response code.'),
     h('div', { class: 'notice' }, h('strong', {}, 'Learning tool, not a payment switch. '), 'Use test data only. The date is fixed at 2026-12-07 so every run is repeatable.'),
     h('div', { class: 'panel' }, h('div', { class: 'field' }, h('label', { for: scId, class: 'field-label' }, 'Scenario'), scSel), scDesc, paramsHost, issuer, errBox, h('div', { class: 'actions' }, runBtn)),
     result

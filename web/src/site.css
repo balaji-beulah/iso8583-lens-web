@@ -126,6 +126,7 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 .caption p { margin: 4px 0; }
 .cap-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cap-status { font-weight: 600; }
+.badge-tap { font-size: .8rem; font-weight: 600; background: var(--surface2); color: var(--muted); border: 1.5px dashed var(--border); padding: 1px 8px; border-radius: 999px; }
 .badge-mti { font-family: ui-monospace, Consolas, monospace; background: var(--term-bg); color: var(--term-mti); padding: 1px 8px; border-radius: 5px; }
 .diagram { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 6px; }
 .diagram svg { display: block; margin: 0 auto; }
@@ -142,6 +143,8 @@ svg .arr { stroke: var(--info); stroke-width: 2.5; }
 svg .head { fill: var(--info); }
 svg .stp.bad .arr { stroke: var(--bad); } svg .stp.bad .head { fill: var(--bad); }
 svg .stp.cur .arr { stroke-width: 4; }
+svg .stp.tap .arr { stroke: var(--muted); stroke-dasharray: 6 5; }
+svg .stp.tap .head { fill: var(--muted); }
 svg .lbl { fill: var(--text); font-size: 12px; font-family: ui-monospace, Consolas, monospace; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
 svg .stp.cur .lbl { font-weight: 700; }
 svg .env { opacity: 0; pointer-events: none; }

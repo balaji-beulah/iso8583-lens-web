@@ -106,20 +106,22 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
     try {
       await page.until("document.querySelectorAll('.stp').length > 0", 8000);
       const n = await page.run("document.querySelectorAll('.stp').length");
-      check(`${sc.id}: ${expected.steps.length} arrows, like the core`, n === expected.steps.length, String(n));
+      check(`${sc.id}: ${expected.steps.length + 1} arrows (the card read, then the core's ${expected.steps.length} ISO 8583 messages)`, n === expected.steps.length + 1, String(n));
       await page.until("document.querySelector('.controls button:nth-child(2)').textContent.includes('Pause')", 6000);
       await press(page, 'Pause'); await press(page, 'Restart');
       check(`${sc.id}: restart clears the diagram`, (await page.run("document.querySelectorAll('.stp:not(.off)').length")) === 0);
       let ok = true;
+      // step 0 is the card read (not ISO 8583); step k >= 1 is the core's message k-1
       for (let i = 0; i < n; i++) {
         await press(page, 'Next');
         if ((await step(page)) !== String(i)) { ok = false; break; }
         const cap = await page.run("document.querySelector('.caption').textContent");
-        if (!cap.includes(expected.steps[i].label)) { ok = false; break; }
+        const want = i === 0 ? 'Card read at the terminal' : expected.steps[i - 1].label;
+        if (!cap.includes(want)) { ok = false; break; }
       }
       check(`${sc.id}: Next walks every step, and the caption names each message`, ok);
       check(`${sc.id}: Next is disabled on the last step`, (await page.run(`${btn('Next')}.disabled`)) === true);
-      const last = expected.steps[n - 1];
+      const last = expected.steps[n - 2];
       const code = last.message.fields[39];
       const detail = await page.run("document.querySelector('.step-detail').textContent");
       check(`${sc.id}: last step shows its wire text (card masked) and decoded fields`, detail.includes(last.raw.slice(0, 12)) && !detail.includes('4111111111111111'));
@@ -130,6 +132,14 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
         check(`${sc.id}: the issuer's rule trace is shown with one decisive rule`, (await page.run("document.querySelectorAll('ol.trace').length")) >= 1 && (await page.run("document.querySelectorAll('ol.trace li.decisive').length")) >= 1);
       }
       check(`${sc.id}: a status pill is current`, (await page.run("document.querySelectorAll('.stage.current').length")) === 1);
+      // the card read: first, marked as not ISO 8583, from the terminal to the acquirer, and never a wire message
+      await page.run("document.querySelector('.stp[data-i=\"0\"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+      const tapCap = await page.run("document.querySelector('.caption').textContent");
+      check(`${sc.id}: the first step is marked as not ISO 8583`, /not ISO 8583/.test(tapCap) && /Terminal → Acquirer/.test(tapCap));
+      const tapDetail = await page.run("document.querySelector('.step-detail').textContent");
+      check(`${sc.id}: the card read has no wire text or decoded fields`, !/Raw wire text/.test(tapDetail) && /no ISO 8583 wire text/.test(tapDetail));
+      check(`${sc.id}: the card read is drawn as a dashed arrow`, (await page.run("document.querySelector('.stp[data-i=\"0\"]').classList.contains('tap')")) === true);
+      check(`${sc.id}: the status says Card read first`, (await page.run("document.querySelector('.stage').textContent")) === 'Card read');
     } catch (e) { check(`${sc.id}: plays`, false, String(e.message).split('\n')[0]); }
   }
   check('no console errors or CSP violations while playing all scenarios', page.problems.length === 0, JSON.stringify(page.problems.slice(0, 3)));
@@ -165,7 +175,7 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
   const amtSel = await page.run("'#' + [...document.querySelectorAll('label')].find(x => x.textContent.startsWith('Amount')).getAttribute('for')");
   await page.type(amtSel, '2500');
   await press(page, 'Run scenario');
-  await page.until("document.querySelectorAll('.stp').length === 4");
+  await page.until("document.querySelectorAll('.stp').length === 5");
   await page.until("document.querySelector('.controls button:nth-child(2)').textContent.includes('Pause')");
   await press(page, 'Pause'); await press(page, 'Show all');
   check('a lower credit limit changes the outcome (51 at 25.00 with a 10.00 limit)', /<|\b51\b/.test(await page.run("document.querySelector('.step-detail').textContent")) && /decisive/.test(await page.run("document.querySelector('.step-detail').textContent")) && (await page.run("document.querySelector('.cap-status').textContent")).includes('51'));
@@ -184,7 +194,7 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
     }
   }
   await page.goto(`${base}/#/simulator?s=auth-expired-card&expiry=2501`); await page.reload(400);
-  await page.until("document.querySelectorAll('.stp').length === 4");
+  await page.until("document.querySelectorAll('.stp').length === 5");
   check('a shared link runs that scenario with its values', (await page.run("document.querySelector('select').value")) === 'auth-expired-card');
   check('no exceptions from hostile links', page.problems.filter(l => l.startsWith('EXCEPTION')).length === 0, JSON.stringify(page.problems.slice(0, 3)));
   await page.close();
@@ -310,7 +320,7 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
   // ---------------------------------------------------------------- themes, motion, keyboard
   for (const dark of [true, false]) {
     page = await open(base + '/#/simulator?s=auth-approved', { width: 1200, height: 900, dark });
-    await page.until("document.querySelectorAll('.stp').length === 4");
+    await page.until("document.querySelectorAll('.stp').length === 5");
     const bg = await page.run('getComputedStyle(document.body).backgroundColor');
     check(`${dark ? 'dark' : 'light'} system theme is followed`, dark ? bg === 'rgb(13, 22, 32)' : bg === 'rgb(250, 246, 238)', bg);
     check(`${dark ? 'dark' : 'light'}: the button offers the other theme`, (await page.run("document.getElementById('theme').textContent")) === (dark ? 'Light theme' : 'Dark theme'));
@@ -324,7 +334,7 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
     await page.close();
   }
   page = await open(base + '/#/simulator?s=auth-approved', { width: 1200, height: 900, dark: true, reduce: true });
-  await page.until("document.querySelectorAll('.stp').length === 4"); await sleep(1800);
+  await page.until("document.querySelectorAll('.stp').length === 5"); await sleep(1800);
   check('reduced motion: nothing plays by itself', (await step(page)) === 'none' && /Press|Use Next/.test(await page.run("document.querySelector('.caption').textContent")));
   await press(page, 'Next'); await sleep(100);
   check('reduced motion: Next still steps', (await step(page)) === '0');
@@ -332,7 +342,7 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
   await page.close();
 
   page = await open(base + '/#/simulator?s=auth-approved', { width: 1200, height: 900, dark: true });
-  await page.until("document.querySelectorAll('.stp').length === 4");
+  await page.until("document.querySelectorAll('.stp').length === 5");
   await page.until("document.querySelector('.controls button:nth-child(2)').textContent.includes('Pause')");
   await press(page, 'Pause'); await press(page, 'Restart'); await sleep(2500);
   check('Pause then Restart straight away: nothing starts by itself afterwards', (await step(page)) === 'none');
@@ -373,7 +383,7 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
 
   // ---------------------------------------------------------------- phone width
   page = await open(base + '/#/simulator?s=auth-approved', { width: 360, height: 800, dark: false, scale: 2 });
-  await page.until("document.querySelectorAll('.stp').length === 4");
+  await page.until("document.querySelectorAll('.stp').length === 5");
   await page.until("document.querySelector('.controls button:nth-child(2)').textContent.includes('Pause')");
   await press(page, 'Pause'); await press(page, 'Restart');
   for (let i = 0; i < 3; i++) { await press(page, 'Next'); await sleep(150); }
@@ -393,7 +403,7 @@ const press = (p, label) => p.run(`${btn(label)}.click()`);
   const sub = create('/iso8583');
   const subPort = await listen(sub);
   page = await open(`http://127.0.0.1:${subPort}/iso8583/#/simulator?s=auth-approved`, { width: 1200, height: 900 });
-  try { await page.until("document.querySelectorAll('.stp').length === 4", 8000); check('works when served under a sub-path (/iso8583/)', page.problems.length === 0, JSON.stringify(page.problems)); } catch (e) { check('works when served under a sub-path (/iso8583/)', false, e.message); }
+  try { await page.until("document.querySelectorAll('.stp').length === 5", 8000); check('works when served under a sub-path (/iso8583/)', page.problems.length === 0, JSON.stringify(page.problems)); } catch (e) { check('works when served under a sub-path (/iso8583/)', false, e.message); }
   await page.close(); sub.close();
 
   // ---------------------------------------------------------------- plain http clipboard
